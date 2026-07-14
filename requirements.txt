@@ -1,0 +1,2 @@
+# Les scripts n'utilisent que la bibliothèque standard Python (urllib, csv, smtplib).
+# Ce fichier existe pour accueillir vos ajouts (ex. : openai, pandas) si vous étendez le toolkit.

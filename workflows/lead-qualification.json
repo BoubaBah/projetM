@@ -1,0 +1,104 @@
+{
+  "name": "Qualification de leads — Formulaire → LLM → Sheet + Slack",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "nouveau-lead",
+        "responseMode": "onReceived"
+      },
+      "id": "webhook-lead",
+      "name": "Webhook — Nouveau lead",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "modelId": { "value": "gpt-4o-mini" },
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "Tu es un assistant commercial. Note ce lead de 0 à 100 et attribue une priorité (haute/moyenne/basse). Réponds uniquement en JSON : {\"score\": <int>, \"priorite\": \"...\", \"angle\": \"...\"}"
+            },
+            {
+              "role": "user",
+              "content": "={{ 'Nom : ' + $json.body.nom + '\\nEntreprise : ' + $json.body.entreprise + '\\nMessage : ' + $json.body.message }}"
+            }
+          ]
+        },
+        "jsonOutput": true
+      },
+      "id": "openai-qualify",
+      "name": "LLM — Qualification",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "value": "VOTRE_GOOGLE_SHEET_ID" },
+        "sheetName": { "value": "Leads" },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Nom": "={{ $('Webhook — Nouveau lead').item.json.body.nom }}",
+            "Entreprise": "={{ $('Webhook — Nouveau lead').item.json.body.entreprise }}",
+            "Score": "={{ $json.message.content.score }}",
+            "Priorité": "={{ $json.message.content.priorite }}",
+            "Angle": "={{ $json.message.content.angle }}",
+            "Date": "={{ $now.format('dd/MM/yyyy HH:mm') }}"
+          }
+        }
+      },
+      "id": "sheet-append",
+      "name": "Google Sheets — Ajouter le lead",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": false },
+          "conditions": [
+            {
+              "leftValue": "={{ $('LLM — Qualification').item.json.message.content.priorite }}",
+              "rightValue": "haute",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ]
+        }
+      },
+      "id": "if-priority",
+      "name": "Priorité haute ?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [660, 0]
+    },
+    {
+      "parameters": {
+        "select": "channel",
+        "channelId": { "value": "#ventes" },
+        "text": "=🔥 Lead prioritaire : {{ $('Webhook — Nouveau lead').item.json.body.entreprise }} (score {{ $('LLM — Qualification').item.json.message.content.score }}/100)\nAngle recommandé : {{ $('LLM — Qualification').item.json.message.content.angle }}"
+      },
+      "id": "slack-alert",
+      "name": "Slack — Alerte équipe",
+      "type": "n8n-nodes-base.slack",
+      "typeVersion": 2.3,
+      "position": [880, -80]
+    }
+  ],
+  "connections": {
+    "Webhook — Nouveau lead": { "main": [[{ "node": "LLM — Qualification", "type": "main", "index": 0 }]] },
+    "LLM — Qualification": { "main": [[{ "node": "Google Sheets — Ajouter le lead", "type": "main", "index": 0 }]] },
+    "Google Sheets — Ajouter le lead": { "main": [[{ "node": "Priorité haute ?", "type": "main", "index": 0 }]] },
+    "Priorité haute ?": { "main": [[{ "node": "Slack — Alerte équipe", "type": "main", "index": 0 }], []] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": {
+    "description": "À l'arrivée d'un lead (formulaire → webhook), le LLM le note et propose un angle d'approche ; le lead est archivé dans Google Sheets et l'équipe est alertée sur Slack s'il est prioritaire. Connectez vos credentials OpenAI, Google Sheets et Slack après import."
+  }
+}

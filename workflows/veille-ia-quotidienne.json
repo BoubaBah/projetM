@@ -1,0 +1,94 @@
+{
+  "name": "Veille IA quotidienne — RSS → Résumé LLM → E-mail",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": { "interval": [{ "field": "cronExpression", "expression": "0 8 * * 1-5" }] }
+      },
+      "id": "schedule-8h",
+      "name": "Tous les jours ouvrés à 8h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "url": "https://news.ycombinator.com/rss"
+      },
+      "id": "rss-hn",
+      "name": "RSS — Hacker News",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [220, -80]
+    },
+    {
+      "parameters": {
+        "url": "https://www.lemonde.fr/pixels/rss_full.xml"
+      },
+      "id": "rss-lemonde",
+      "name": "RSS — Le Monde Pixels",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [220, 80]
+    },
+    {
+      "parameters": {},
+      "id": "merge-feeds",
+      "name": "Fusionner les flux",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "modelId": { "value": "gpt-4o-mini" },
+        "messages": {
+          "values": [
+            {
+              "role": "system",
+              "content": "Tu es un veilleur technologique. À partir des titres et extraits fournis, rédige une synthèse quotidienne en français : les 5 informations les plus importantes sur l'IA et l'automatisation, chacune en 2 phrases maximum avec le lien source. Format : HTML simple (titres <b>, liste <ul>)."
+            },
+            {
+              "role": "user",
+              "content": "={{ $input.all().map(i => '- ' + i.json.title + ' (' + i.json.link + ')').join('\\n') }}"
+            }
+          ]
+        }
+      },
+      "id": "openai-digest",
+      "name": "LLM — Synthèse du jour",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [660, 0]
+    },
+    {
+      "parameters": {
+        "fromEmail": "veille@votre-domaine.fr",
+        "toEmail": "vous@votre-domaine.fr",
+        "subject": "=☕ Veille IA — {{ $now.format('dd/MM/yyyy') }}",
+        "html": "={{ $json.message.content }}"
+      },
+      "id": "email-digest",
+      "name": "E-mail — Envoyer la synthèse",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [880, 0]
+    }
+  ],
+  "connections": {
+    "Tous les jours ouvrés à 8h": {
+      "main": [[
+        { "node": "RSS — Hacker News", "type": "main", "index": 0 },
+        { "node": "RSS — Le Monde Pixels", "type": "main", "index": 0 }
+      ]]
+    },
+    "RSS — Hacker News": { "main": [[{ "node": "Fusionner les flux", "type": "main", "index": 0 }]] },
+    "RSS — Le Monde Pixels": { "main": [[{ "node": "Fusionner les flux", "type": "main", "index": 1 }]] },
+    "Fusionner les flux": { "main": [[{ "node": "LLM — Synthèse du jour", "type": "main", "index": 0 }]] },
+    "LLM — Synthèse du jour": { "main": [[{ "node": "E-mail — Envoyer la synthèse", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "meta": {
+    "description": "Chaque matin à 8h, lit plusieurs flux RSS, fait résumer l'essentiel par un LLM et envoie la synthèse par e-mail. Connectez vos credentials OpenAI et SMTP après import, et adaptez les flux RSS à votre veille."
+  }
+}
